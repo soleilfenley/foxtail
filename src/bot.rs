@@ -1,4 +1,4 @@
-use poise::serenity_prelude as serenity;
+use poise::serenity_prelude::{self as serenity, CacheHttp};
 use crate::{plugins, types::Error};
 
 pub async fn start() -> Result<(), Error> {
@@ -21,7 +21,9 @@ pub async fn start() -> Result<(), Error> {
                         serenity::GuildId::new(guild_id),
                     )
                     .await?;
-    
+
+                    plugins::socials::twitter::send_latest(ctx.http()).await?;
+                    
                     Ok(())
                 })
             })
