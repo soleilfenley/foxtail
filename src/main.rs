@@ -1,4 +1,6 @@
+mod hooks;
 mod plugins;
+mod structs;
 mod bot;
 mod types;
 

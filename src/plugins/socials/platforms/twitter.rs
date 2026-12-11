@@ -1,76 +1,98 @@
+use std::sync::Arc;
+
+use crate::plugins::socials::rss::{fetch_rss_latest, FeedPost};
+use crate::plugins::socials::api::fetch_api_json;
+use crate::structs::componentsv2::MessageSender;
+use crate::plugins::socials::POLL_INTERVAL;
+use crate::plugins::socials::Db;
 use crate::types::Error;
+
 use poise::serenity_prelude as serenity;
 use serde_json::{Value, json};
 
-const MAX_GALLERY_IMAGES: usize = 10;
 
-pub async fn send_latest(http: &serenity::Http) -> Result<(), Error> {
+const MAX_GALLERY_IMAGES: usize = 10;
+const PLATFORM: &str = "twitter";
+
+pub async fn run_poller(http: Arc<serenity::Http>) -> Result<(), Error> {
     let handle = std::env::var("X_USERNAME")?;
     let channel_id = std::env::var("X_CHANNEL_ID")?.parse::<u64>()?;
 
-    let feed_client = reqwest::Client::builder()
-        .user_agent("curl/8.22.0")
-        .http1_only()
-        .build()?;
+    let db = Db::open()?;
+    let sender = MessageSender::new(http.clone(), db);
 
     let feed_url = format!("https://fxtwitter.com/{handle}/feed.xml");
-    let feed_response = feed_client
-        .get(&feed_url)
-        .header(reqwest::header::ACCEPT, "*/*")
-        .send()
+
+    // Establish baseline on first run: record newest post without posting it.
+    let state = sender.db.get_platform_state(PLATFORM)?;
+    if state.last_post_id.is_none() {
+        if let Some(newest) = fetch_rss_latest(&feed_url).await? {
+            sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
+            println!("Established baseline post {}; will not post it.", newest.id);
+        }
+    }
+
+    loop {
+        match fetch_rss_latest(&feed_url).await {
+            Ok(Some(newest)) => {
+                let state = sender.db.get_platform_state(PLATFORM)?;
+                if state.last_post_id.as_deref() != Some(newest.id.as_str()) {
+                    match send_post(&sender, &channel_id, &newest).await {
+                        Ok(()) => {
+                            sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
+                            println!("Posted X status {} to Discord.", newest.id);
+                        }
+                        Err(error) => {
+                            eprintln!("Failed to post {}: {error}", newest.id);
+                        }
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("Feed poll failed: {error}");
+            }
+        }
+
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+async fn send_post(
+    sender: &MessageSender,
+    channel_id: &u64,
+    post: &FeedPost,
+) -> Result<(), Error> {
+    let api_url = format!("https://api.fxtwitter.com/2/status/{}", post.id);
+    let api = fetch_api_json(&api_url)
         .await?
-        .error_for_status()?;
-
-    let feed_body = feed_response.bytes().await?;
-    let feed = feed_rs::parser::parse(feed_body.as_ref())?;
-
-    let Some(entry) = feed.entries.first() else {
-        println!("Feed fetched successfully, but it contains no entries.");
-        return Ok(());
-    };
-
-    let post_url = entry
-        .links
-        .first()
-        .map(|link| link.href.as_str())
-        .ok_or("Feed entry has no post link")?;
-
-    let post_id = post_url
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .ok_or("Could not extract post ID from feed link")?;
-
-    let api_url = format!("https://api.fxtwitter.com/2/status/{post_id}");
-    let api_client = reqwest::Client::builder()
-        .user_agent("Foxtail/0.1.0")
-        .build()?;
-
-    let api_response = api_client
-        .get(&api_url)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send()
-        .await?
-        .error_for_status()?;
-
-    let api_body = api_response.text().await?;
-    let api: Value = serde_json::from_str(&api_body)?;
+    .ok_or("Empty response from status API.")?;
 
     let status = api
         .get("status")
         .ok_or("FxEmbed response did not contain a status")?;
 
+    let post_url = status
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("https://x.com");
+    let ping_role_id = std::env::var("X_PING_ROLE").ok();
+    let role_mention = ping_role_id
+        .as_deref()
+        .map(|id| format!("<@&{id}>"))
+        .unwrap_or_default();
+
     let mut components = Vec::new();
-    
+
     components.push(json!({
         "type": 10,
         "content": format!(
-            "**Soleil posted a new tweet!** <:Wow:1580524033387012266><a:Tailwag:1580524163511091252>\n{post_url}"
+            "**Soleil posted a new tweet, {role_mention}!** <:Wow:1580524033387012266><a:Tailwag:1580524163511091252>\n{post_url}"
         ),
     }));
-    
+
     components.push(post_container(status));
-    
+
     if let Some(quote) = status
         .get("quote")
         .filter(|quote| quote["type"] == "status")
@@ -78,23 +100,9 @@ pub async fn send_latest(http: &serenity::Http) -> Result<(), Error> {
         components.push(quote_container(quote));
     }
 
-    let payload = json!({
-            "flags": 32768,
-            "components": components,
-    });
-
-    let body = serde_json::to_vec(&payload)?;
-
-    let route = serenity::http::Route::ChannelMessages { 
-            channel_id: serenity::ChannelId::new(channel_id),
-    };
-
-    let request = serenity::http::Request::new(route, serenity::http::LightMethod::Post)
-        .body(Some(body));
-
-    http.request(request).await?;
-
-    println!("Posted X status {post_id} to Discord.");
+    sender
+        .send_components_v2(*channel_id, components, PLATFORM, &post.id, post_url)
+        .await?;
 
     Ok(())
 }
@@ -130,7 +138,7 @@ fn post_container(status: &Value) -> Value {
         }),
         json!({
             "type": 10,
-            "content": format!("## {text}"),
+            "content": format!("{text}"),
         }),
     ];
 

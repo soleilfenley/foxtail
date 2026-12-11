@@ -1,4 +1,4 @@
-use poise::serenity_prelude::{self as serenity, CacheHttp};
+use poise::serenity_prelude as serenity;
 use crate::{plugins, types::Error};
 
 pub async fn start() -> Result<(), Error> {
@@ -22,7 +22,12 @@ pub async fn start() -> Result<(), Error> {
                     )
                     .await?;
 
-                    plugins::socials::twitter::send_latest(ctx.http()).await?;
+                    let http = ctx.http.clone();
+                    tokio::spawn(async move {
+                        if let Err(error) = plugins::socials::platforms::twitter::run_poller(http).await {
+                            eprintln!("Twitter poller stopped: {error}");
+                        }
+                    });
                     
                     Ok(())
                 })
