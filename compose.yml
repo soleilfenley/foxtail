@@ -1,0 +1,14 @@
+services:
+        foxtail:
+                build: .
+                container_name: foxtail
+                restart: unless-stopped
+                env_file:
+                        - .env
+                environment:
+                        FOXTAIL_DB: /data/foxtail.db
+                volumes:
+                        - foxtail-data:/data
+
+volumes:
+        foxtail-data:
