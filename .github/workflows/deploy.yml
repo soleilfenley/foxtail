@@ -27,9 +27,19 @@ jobs:
                                   push: true
                                   tags: ghcr.io/${{ github.repository }}:latest
 
+                        - name: Write .env
+                          run: |
+                            cat > .env <<EOF
+                            BOT_TOKEN=${{ secrets.BOT_TOKEN }}
+                            GUILD_ID=${{ secrets.GUILD_ID }}
+                            X_USERNAME=${{ secrets.X_USERNAME }}
+                            X_CHANNEL_ID=${{ secrets.X_CHANNEL_ID }}
+                            X_PING_ROLE=${{ secrets.X_PING_ROLE }}
+                            EOF
+
                         - name: Deploy
                           run: |
-                                  cd /mnt/docker/foxtail/foxtail/foxtail/
+                                  cd $GITHUB_WORKSPACE
                                   docker compose up -d --build
                                   
                             
