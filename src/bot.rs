@@ -43,8 +43,7 @@ pub async fn start() -> Result<(), Error> {
                                 registry.init_all(&db);
 
                                 let data = Data {
-                                        registry,
-                                        db
+                                        registry
                                 };
                                 
                                 poise::builtins::register_in_guild(
