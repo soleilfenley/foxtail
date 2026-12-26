@@ -37,11 +37,19 @@ pub async fn run_poller(http: Arc<serenity::Http>) -> Result<(), Error> {
                                 continue;
                         }
                 };
-            
-                // Step 2: Fetch channel's latest message.
+
+                let state = sender.db.get_platform_state(PLATFORM)?;
+                let last_posted_at = state.last_posted_at.unwrap_or(0);
+
+                if newest.created_at <=last_posted_at {
+                        sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
+                        tokio::time::sleep(POLL_INTERVAL).await;
+                        continue;
+                }
+
                 let latest_message = match channel
-                        .messages(&http, serenity::builder::GetMessages::new().limit(1))
-                        .await 
+                    .messages(&http, serenity::builder::GetMessages::new().limit(1))
+                    .await
                 {
                         Ok(mut messages) => messages.pop(),
                         Err(error) => {
@@ -51,26 +59,21 @@ pub async fn run_poller(http: Arc<serenity::Http>) -> Result<(), Error> {
                         }
                 };
             
-                // Step 3: Extract Post ID from the latest message
-                let latest_post_id = latest_message
-                        .and_then(|msg| extract_post_id(&msg.content))
-                        .or_else(|| {
-                                sender.db.get_platform_state(PLATFORM).ok()
-                                        .and_then(|s| s.last_post_id)
-                        });
-            
-                // Step 4: Cross-reference
+                let latest_post_id = latest_message.and_then(|msg| extract_post_id(&msg.content));
+                
                 if latest_post_id.as_deref() == Some(newest.id.as_str()) {
                         sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
-                } else {
-                        match send_post(&sender, &channel_id, &newest).await {
-                                Ok(()) => {
-                                        sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
-                                        println!("Posted X status {} to Discord.", newest.id);
-                                }
-                                Err(error) => {
-                                        eprintln!("Failed to post {}: {error}", newest.id);
-                                }
+                        tokio::time::sleep(POLL_INTERVAL).await;
+                        continue;
+                }
+
+                match send_post(&sender, &channel_id, &newest).await {
+                        Ok(()) => {
+                                sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
+                                println!("Posted X status {} to Discord.", newest.id);
+                        }
+                        Err(error) => {
+                                eprintln!("Failed to post {}: {error}", newest.id);
                         }
                 }
 
