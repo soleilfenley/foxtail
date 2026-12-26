@@ -45,9 +45,10 @@ pub async fn fetch_rss_latest(
         .next()
         .ok_or("Could not extract post ID from feed link")?;
 
-    let created_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+    let created_at = entry
+        .published
+        .as_ref()
+        .map(|dt| dt.timestamp().as_second())
         .unwrap_or(0);
 
     Ok(Some(FeedPost {
