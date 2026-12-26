@@ -7,7 +7,7 @@ use crate::plugins::socials::POLL_INTERVAL;
 use crate::structs::db::Db;
 use crate::types::Error;
 
-use poise::serenity_prelude as serenity;
+use crate::hooks::use_discord::serenity;
 use serde_json::{Value, json};
 
 const MAX_GALLERY_IMAGES: usize = 10;
@@ -17,7 +17,7 @@ pub async fn run_poller(http: Arc<serenity::Http>) -> Result<(), Error> {
         let handle = std::env::var("X_USERNAME")?;
         let channel_id = std::env::var("X_CHANNEL_ID")?.parse::<u64>()?;
 
-        let db = Db::open()?;
+        let db = Arc::new(Db::open()?);
         let sender = MessageSender::new(http.clone(), db);
 
         let feed_url = format!("https://fxtwitter.com/{handle}/feed.xml");

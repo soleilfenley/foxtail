@@ -1,13 +1,16 @@
-use poise::serenity_prelude as serenity;
+use async_trait::async_trait;
 
-use crate::structs::db::Db;
+use crate::hooks::use_discord::serenity;
+
+use crate::{structs::db::Db, types::Data};
 
 pub mod socials;
 pub mod utility;
 
+#[async_trait]
 pub trait Plugin: Send + Sync {
         fn init(&self, db: &Db);
-        fn interactions(&self, context: &serenity::Context, interaction: &serenity::Interaction);
+        async fn interactions(&self, data: &Data, context: &serenity::Context, interaction: &serenity::Interaction);
 }
 
 pub struct PluginRegistry {
@@ -29,9 +32,9 @@ impl PluginRegistry {
                 }
         }
         
-        pub fn interactions(&self, context: &serenity::Context, interaction: &serenity::Interaction) {
+        pub async fn interactions(&self, data: &Data, context: &serenity::Context, interaction: &serenity::Interaction) {
                 for plugin in &self.plugins {
-                        plugin.interactions(context, interaction);
+                        plugin.interactions(data, context, interaction).await;
                 }
         }
 }

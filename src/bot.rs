@@ -1,4 +1,6 @@
-use poise::serenity_prelude as serenity;
+use std::sync::Arc;
+
+use crate::hooks::use_discord::serenity;
 use crate::{
         plugins::{self, PluginRegistry}, 
         structs::{command::CommandRegistration, db::Db}, 
@@ -24,9 +26,10 @@ pub async fn start() -> Result<(), Error> {
                                 Box::pin(async move {
                                         if let serenity::FullEvent::InteractionCreate { interaction } = event {
                                                 framework_context.user_data.registry.interactions(
+                                                        framework_context.user_data,
                                                         framework_context.serenity_context, 
                                                         interaction,
-                                                );
+                                                ).await;
                                         }
                                         Ok(())
                                 })
@@ -44,7 +47,7 @@ pub async fn start() -> Result<(), Error> {
 
                                 let data = Data {
                                         registry,
-                                        db,
+                                        db: Arc::new(db),
                                         pinned_builders: std::sync::Mutex::new(std::collections::HashMap::new())
                                 };
                                 

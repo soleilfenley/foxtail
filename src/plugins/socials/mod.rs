@@ -1,5 +1,6 @@
-use crate::structs::db::Db;
-use poise::serenity_prelude as serenity;
+use async_trait::async_trait;
+use crate::{structs::db::Db, types::Data};
+use crate::hooks::use_discord::serenity;
 use std::sync::Arc;
 use super::Plugin;
 
@@ -22,6 +23,7 @@ impl SocialsPlugin {
     }
 }
 
+#[async_trait]
 impl Plugin for SocialsPlugin {
         fn init(&self, db: &Db) {
                 if let Err(e) = db.execute_batch(
@@ -42,7 +44,7 @@ impl Plugin for SocialsPlugin {
                 }
         }
         
-        fn interactions(&self, _context: &serenity::Context, _interaction: &serenity::Interaction) {}
+        async fn interactions(&self, _data: &Data, _context: &serenity::Context, _interaction: &serenity::Interaction) {}
 }
 
 pub const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);

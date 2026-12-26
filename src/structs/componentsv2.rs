@@ -1,5 +1,5 @@
 use crate::types::Error;
-use poise::serenity_prelude as serenity;
+use crate::hooks::use_discord::serenity;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -7,11 +7,11 @@ use crate::structs::db::Db;
 
 pub struct MessageSender {
     http: Arc<serenity::Http>,
-    pub db: Db,
+    pub db: Arc<Db>,
 }
 
 impl MessageSender {
-    pub fn new(http: Arc<serenity::Http>, db: Db) -> Self {
+    pub fn new(http: Arc<serenity::Http>, db: Arc<Db>) -> Self {
         Self { http, db }
     }
 

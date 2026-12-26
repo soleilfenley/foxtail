@@ -1,13 +1,16 @@
 use serde_json::{Value, json};
 
+#[derive(Clone)]
 pub struct PinnedPostBuilder {
-        components: Vec<Value>
+        components: Vec<Value>,
+        pub target_channel: u64
 }
 
 impl PinnedPostBuilder {
-        pub fn new() -> Self {
+        pub fn new(target_channel: u64) -> Self {
                 Self {
                         components: Vec::new(),
+                        target_channel
                 }
         }
 
