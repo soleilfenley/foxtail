@@ -1,5 +1,9 @@
 use poise::serenity_prelude as serenity;
-use crate::{plugins, types::Error};
+use crate::{
+        plugins::{self, PluginRegistry}, 
+        structs::{command::CommandRegistration, db::Db}, 
+        types::{Data, Error}
+};
 
 pub async fn start() -> Result<(), Error> {
         dotenvy::dotenv().ok();
@@ -8,28 +12,50 @@ pub async fn start() -> Result<(), Error> {
         let guild_id = std::env::var("GUILD_ID")?.parse::<u64>()?;
         let token = std::env::var("BOT_TOKEN")?;
 
+        let commands: Vec<poise::Command<Data, Error>> = inventory::iter::<CommandRegistration>
+            .into_iter()
+            .map(|reg| (reg.build)())
+            .collect();
+        
         let framework = poise::Framework::builder()
                 .options(poise::FrameworkOptions {
-                        commands: vec![plugins::utility::ping()],
+                        commands,
+                        event_handler: |framework_context, event| {
+                                Box::pin(async move {
+                                        if let serenity::FullEvent::InteractionCreate { interaction } = event {
+                                                framework_context.user_data.registry.interactions(
+                                                        framework_context.serenity_context, 
+                                                        interaction,
+                                                );
+                                        }
+                                        Ok(())
+                                })
+                        },
                         ..Default::default()
                 })
-                .setup(move |ctx, _ready, framework| {
+                .setup(move |context, _ready, framework| {
                         Box::pin(async move {
+                                let mut registry = PluginRegistry::new();
+                                registry.register(Box::new(plugins::utility::UtilityPlugin::new()));
+                                registry.register(Box::new(plugins::socials::SocialsPlugin::new(context.http.clone())));
+
+                                let db = Db::open()?;
+                                registry.init_all(&db);
+
+                                let data = Data {
+                                        registry,
+                                        db,
+                                        pinned_builders: std::sync::Mutex::new(std::collections::HashMap::new())
+                                };
+                                
                                 poise::builtins::register_in_guild(
-                                        ctx,
+                                        context,
                                         &framework.options().commands,
                                         serenity::GuildId::new(guild_id),
                                 )
                                 .await?;
-
-                                let http = ctx.http.clone();
-                                tokio::spawn(async move {
-                                        if let Err(error) = plugins::socials::platforms::twitter::run_poller(http).await {
-                                                eprintln!("Twitter poller stopped: {error}");
-                                        }
-                                });
                     
-                                Ok(())
+                                Ok(data)
                         })
                 })
                 .build();

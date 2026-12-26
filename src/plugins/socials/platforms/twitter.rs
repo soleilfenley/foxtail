@@ -4,58 +4,88 @@ use crate::plugins::socials::rss::{fetch_rss_latest, FeedPost};
 use crate::plugins::socials::api::fetch_api_json;
 use crate::structs::componentsv2::MessageSender;
 use crate::plugins::socials::POLL_INTERVAL;
-use crate::plugins::socials::Db;
+use crate::structs::db::Db;
 use crate::types::Error;
 
 use poise::serenity_prelude as serenity;
 use serde_json::{Value, json};
 
-
 const MAX_GALLERY_IMAGES: usize = 10;
 const PLATFORM: &str = "twitter";
 
 pub async fn run_poller(http: Arc<serenity::Http>) -> Result<(), Error> {
-    let handle = std::env::var("X_USERNAME")?;
-    let channel_id = std::env::var("X_CHANNEL_ID")?.parse::<u64>()?;
+        let handle = std::env::var("X_USERNAME")?;
+        let channel_id = std::env::var("X_CHANNEL_ID")?.parse::<u64>()?;
 
-    let db = Db::open()?;
-    let sender = MessageSender::new(http.clone(), db);
+        let db = Db::open()?;
+        let sender = MessageSender::new(http.clone(), db);
 
-    let feed_url = format!("https://fxtwitter.com/{handle}/feed.xml");
+        let feed_url = format!("https://fxtwitter.com/{handle}/feed.xml");
+        let channel = serenity::ChannelId::new(channel_id);
 
-    // Establish baseline on first run: record newest post without posting it.
-    let state = sender.db.get_platform_state(PLATFORM)?;
-    if state.last_post_id.is_none() {
-        if let Some(newest) = fetch_rss_latest(&feed_url).await? {
-            sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
-            println!("Established baseline post {}; will not post it.", newest.id);
-        }
-    }
-
-    loop {
-        match fetch_rss_latest(&feed_url).await {
-            Ok(Some(newest)) => {
-                let state = sender.db.get_platform_state(PLATFORM)?;
-                if state.last_post_id.as_deref() != Some(newest.id.as_str()) {
-                    match send_post(&sender, &channel_id, &newest).await {
-                        Ok(()) => {
-                            sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
-                            println!("Posted X status {} to Discord.", newest.id);
+        loop {
+                // Step 1: Fetch latest post from feed.
+                let newest = match fetch_rss_latest(&feed_url).await {
+                        Ok(Some(post)) => post,
+                        Ok(None) => {
+                                tokio::time::sleep(POLL_INTERVAL).await;
+                                continue;
                         }
                         Err(error) => {
-                            eprintln!("Failed to post {}: {error}", newest.id);
+                                eprintln!("Feed poll failed: {error}");
+                                tokio::time::sleep(POLL_INTERVAL).await;
+                                continue;
                         }
-                    }
+                };
+            
+                // Step 2: Fetch channel's latest message.
+                let latest_message = match channel
+                        .messages(&http, serenity::builder::GetMessages::new().limit(1))
+                        .await 
+                {
+                        Ok(mut messages) => messages.pop(),
+                        Err(error) => {
+                                eprintln!("Failed to fetch latest message: {error}");
+                                tokio::time::sleep(POLL_INTERVAL).await;
+                                continue;
+                        }
+                };
+            
+                // Step 3: Extract Post ID from the latest message
+                let latest_post_id = latest_message
+                        .and_then(|msg| extract_post_id(&msg.content))
+                        .or_else(|| {
+                                sender.db.get_platform_state(PLATFORM).ok()
+                                        .and_then(|s| s.last_post_id)
+                        });
+            
+                // Step 4: Cross-reference
+                if latest_post_id.as_deref() == Some(newest.id.as_str()) {
+                        sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
+                } else {
+                        match send_post(&sender, &channel_id, &newest).await {
+                                Ok(()) => {
+                                        sender.db.update_platform_state(PLATFORM, &newest.id, newest.created_at)?;
+                                        println!("Posted X status {} to Discord.", newest.id);
+                                }
+                                Err(error) => {
+                                        eprintln!("Failed to post {}: {error}", newest.id);
+                                }
+                        }
                 }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                eprintln!("Feed poll failed: {error}");
-            }
-        }
 
-        tokio::time::sleep(POLL_INTERVAL).await;
-    }
+                tokio::time::sleep(POLL_INTERVAL).await;
+        }
+}
+
+fn extract_post_id(content: &str) -> Option<String> {
+        let start = content.find("/status/")?;
+        let id_start = start + "/status/".len();
+        let id_end = content[id_start..]
+                .find(|c: char| !c.is_ascii_digit())
+                .map(|i| id_start + i)
+                .unwrap_or(content.len());
+        Some(content[id_start..id_end].to_string())
 }
 
 async fn send_post(
@@ -101,7 +131,7 @@ async fn send_post(
     }
 
     sender
-        .send_components_v2(*channel_id, components, PLATFORM, &post.id, post_url)
+        .send_components_v2(*channel_id, components)
         .await?;
 
     Ok(())
