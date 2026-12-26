@@ -529,6 +529,7 @@ version = "0.1.0"
 dependencies = [
  "dotenvy",
  "feed-rs",
+ "inventory",
  "poise",
  "reqwest 0.13.5",
  "rusqlite",
@@ -926,6 +927,15 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "inventory"
+version = "0.3.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "788ca6fc4011e5807409aa60950a718845b4e834e6d6aa65163a23a576bc6a41"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
